@@ -564,6 +564,7 @@ void MainWindow::updateForState(CallController::CallState state)
         break;
     }
     m_appliedState = state;
+    updateWaveforms();
 }
 
 void MainWindow::updateRegistration(CallController::RegistrationState state, const QString &detail)
@@ -643,7 +644,9 @@ void MainWindow::onCallAudio(const CallController::CallAudio &audio)
 
 void MainWindow::updateWaveforms()
 {
-    const bool inCall = m_audioMonitor.isRunning();
+    // Only once answered: early media (ringback, announcements in a 183) starts the audio tap
+    // while the call is still Outgoing, and the number must stay readable until then.
+    const bool inCall = m_audioMonitor.isRunning() && m_controller->callState() == CallController::CallState::Active;
     m_receivedWave->setVisible(inCall);
     m_sentWave->setVisible(inCall && !m_controller->isMuted());
 }
