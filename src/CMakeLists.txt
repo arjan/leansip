@@ -14,6 +14,8 @@ qt_add_library(leansip_core STATIC
     core/baresip_client.h
     core/baresip_process.cpp
     core/baresip_process.h
+    core/bridge_process.cpp
+    core/bridge_process.h
     core/call_controller.cpp
     core/call_controller.h
     core/single_instance.cpp

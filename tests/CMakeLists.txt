@@ -20,6 +20,7 @@ leansip_add_test(tst_dtmf_tone)
 leansip_add_test(tst_baresip_event)
 leansip_add_test(tst_baresip_client)
 leansip_add_test(tst_baresip_process)
+leansip_add_test(tst_bridge_process)
 leansip_add_test(tst_baresip_binary)
 leansip_add_test(tst_call_controller)
 leansip_add_test(tst_single_instance)
@@ -37,3 +38,9 @@ endif()
 add_test(NAME integration_loopback
          COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/integration_loopback.sh $<TARGET_FILE_DIR:leansipctl>)
 set_tests_properties(integration_loopback PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+
+# leansipd with a stand-in bridge and baresip: owner binding during the READY wait, LEANSIP_*
+# environment, stop on dialer close and on SIGTERM during the wait.
+add_test(NAME integration_bridge
+         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/integration_bridge.sh $<TARGET_FILE_DIR:leansipd>)
+set_tests_properties(integration_bridge PROPERTIES TIMEOUT 90)

@@ -166,6 +166,10 @@ confirm_dial = true                    # leansipctl dial needs --yes
 Most profiles need only `aor` and a password. All options, including audio and codec
 settings, are in [docs/configuration.md](docs/configuration.md).
 
+Providers that need their own tunnel or login can get a helper process per profile: a
+`[profiles.<name>.bridge]` that leansipd starts before baresip and stops with it. See
+[docs/bridge.md](docs/bridge.md).
+
 ## Building / development
 
 ```

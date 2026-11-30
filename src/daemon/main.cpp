@@ -3,6 +3,7 @@
 
 #include "core/baresip_client.h"
 #include "core/baresip_process.h"
+#include "core/bridge_process.h"
 #include "core/ctrl_proxy.h"
 #include "core/daemon_client.h"
 #include "core/log_file.h"
@@ -22,6 +23,7 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSet>
 #include <QTimer>
 
@@ -76,9 +78,10 @@ QString callIdFromDialReply(const QString &data)
     return m.hasMatch() ? m.captured(1) : QString();
 }
 
-// Reads the profile again and fetches its password: what baresip runs with.
+// Reads the profile again and fetches its password: what baresip (and the bridge) runs with.
 std::optional<config_deriver::Setup> loadSetup(const QString &configPath, const QString &name,
-                                               settings::Profile *profileOut, QString *error)
+                                               settings::Profile *profileOut, QString *error,
+                                               QString *passwordOut = nullptr)
 {
     const auto file = settings::load(configPath, error);
     if (!file)
@@ -100,6 +103,8 @@ std::optional<config_deriver::Setup> loadSetup(const QString &configPath, const 
     }
     if (profileOut)
         *profileOut = *profile;
+    if (passwordOut)
+        *passwordOut = *password;
     return setup;
 }
 
@@ -185,7 +190,8 @@ int main(int argc, char *argv[])
     }
 
     // Before listening: clients wait for the socket, or for us to exit, while password_cmd runs.
-    auto setup = loadSetup(configPath, profileName, &prof, &error);
+    QString password;
+    auto setup = loadSetup(configPath, profileName, &prof, &error, &password);
     if (!setup) {
         qCritical("leansipd: %s", qPrintable(error));
         return 1;
@@ -197,6 +203,68 @@ int main(int argc, char *argv[])
     if (!proxy.listen(socketPath, &error)) {
         qCritical("leansipd: %s", qPrintable(error));
         return 1;
+    }
+    proxy.setOwnerBindingAllowed(uiOwned);
+
+    // A daemon outlives its terminal: ignore SIGHUP, stop cleanly on SIGINT/SIGTERM. Installed
+    // before the bridge starts, so a stop while we wait for its READY still stops the bridge.
+    std::signal(SIGHUP, SIG_IGN);
+    BridgeProcess bridge;
+    bool stopRequested = false;
+    UnixSignalBridge signalBridge;
+    if (signalBridge.install({SIGINT, SIGTERM}))
+        QObject::connect(&signalBridge, &UnixSignalBridge::signalReceived, &app, [&] {
+            stopRequested = true;
+            bridge.stop();              // ends a READY wait; quit() alone does not before exec()
+            QCoreApplication::quit();
+        });
+
+    // --- the profile's bridge (tunnel/gateway), before baresip ------------------------------
+    QObject::connect(&bridge, &BridgeProcess::output, &app, [](const QString &line) {
+        qInfo("leansipd: %s", qPrintable(line));
+    });
+    QObject::connect(&bridge, &BridgeProcess::ready, &app, [&](const QString &line) {
+        proxy.publishEvent({{QStringLiteral("class"), QStringLiteral("leansipd")},
+                            {QStringLiteral("type"), QStringLiteral("BRIDGE_READY")},
+                            {QStringLiteral("param"), line}});
+    });
+    QObject::connect(&bridge, &BridgeProcess::exited, &app, [&](int code) {
+        proxy.publishEvent({{QStringLiteral("class"), QStringLiteral("leansipd")},
+                            {QStringLiteral("type"), QStringLiteral("BRIDGE_EXITED")},
+                            {QStringLiteral("param"), QString::number(code)}});
+    });
+    // Starts (or stops) the bridge for `p` and waits for its READY line, so baresip's first
+    // REGISTER has somewhere to go. False only when the command cannot be run at all.
+    auto startBridge = [&](const settings::Profile &p, const QString &pw, QString *why) {
+        if (!p.bridge) {
+            bridge.stop();
+            return true;
+        }
+        if (!bridge.start(*p.bridge, BridgeProcess::environment(p, pw, runtimeDir))) {
+            bridge.stop();
+            *why = QStringLiteral("cannot start bridge %1: %2").arg(p.bridge->command.first(), bridge.lastError());
+            return false;
+        }
+        const int waitMs = p.bridge->readyTimeoutSec * 1000;
+        if (waitMs > 0 && !bridge.waitForReady(waitMs) && !stopRequested) {
+            if (bridge.isRunning())
+                qWarning("leansipd: bridge not ready after %d s, starting baresip anyway", p.bridge->readyTimeoutSec);
+            else
+                qWarning("leansipd: bridge exited before READY, starting baresip anyway");
+        }
+        return true;
+    };
+    if (!startBridge(prof, password, &error)) {
+        qCritical("leansipd: %s", qPrintable(error));
+        return 1;
+    }
+    password.clear();
+    if (stopRequested) { // SIGTERM/SIGINT while we waited for the bridge
+        bridge.stop();
+        proxy.close();
+        qInfo("leansipd: stopped");
+        g_log = nullptr;
+        return 0;
     }
 
     BaresipProcess process;
@@ -505,10 +573,18 @@ int main(int argc, char *argv[])
     });
     // Picks up edits to leansip.toml: account, password and baresip settings. A config that does
     // not load leaves baresip running as it is. Blocks while password_cmd runs.
+    // startBridge() waits for READY in a nested event loop, during which another command can
+    // arrive: a second restart is refused until the first one is done.
+    bool restarting = false;
     proxy.addCommand(QStringLiteral("leansipd_restart"), [&](const QString &) {
+        if (restarting)
+            return CtrlProxy::Result{false, QStringLiteral("a restart is already in progress")};
+        restarting = true;
+        const auto done = qScopeGuard([&] { restarting = false; });
         QString why;
         settings::Profile reloaded;
-        const auto next = loadSetup(configPath, profileName, &reloaded, &why);
+        QString pw;
+        const auto next = loadSetup(configPath, profileName, &reloaded, &why, &pw);
         if (!next)
             return CtrlProxy::Result{false, why};
         prof = reloaded;
@@ -516,6 +592,8 @@ int main(int argc, char *argv[])
         proxy.setBackendUp(false, QStringLiteral("restarting baresip"));
         upstream.disconnectFromHost();
         process.stop();
+        if (!startBridge(prof, pw, &why))
+            return CtrlProxy::Result{false, why};
         if (!process.start(*next))
             return CtrlProxy::Result{false, process.lastError()};
         upstream.connectToHost(process.host(), process.port());
@@ -527,8 +605,8 @@ int main(int argc, char *argv[])
     });
 
     // The dialer that started us owns us: when its connection closes (quit or crash), so do we,
-    // even if leansipctl/agent clients are still connected.
-    proxy.setOwnerBindingAllowed(uiOwned);
+    // even if leansipctl/agent clients are still connected. (Binding is allowed right after
+    // listen(): the dialer may bind while we wait for the bridge's READY.)
     QObject::connect(&proxy, &CtrlProxy::ownerGone, &app, [] {
         qInfo("leansipd: the dialer that started us closed, exiting");
         QCoreApplication::quit();
@@ -542,11 +620,6 @@ int main(int argc, char *argv[])
         });
     }
 
-    // A daemon outlives its terminal: ignore SIGHUP, stop cleanly on SIGINT/SIGTERM.
-    std::signal(SIGHUP, SIG_IGN);
-    UnixSignalBridge signalBridge;
-    if (signalBridge.install({SIGINT, SIGTERM}))
-        QObject::connect(&signalBridge, &UnixSignalBridge::signalReceived, &app, [] { QCoreApplication::quit(); });
 
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&] {
         restartTimer.stop();
@@ -557,6 +630,7 @@ int main(int argc, char *argv[])
             upstream.disconnectFromHost();
         }
         process.stop();
+        bridge.stop();
         QFile::remove(QDir(runtimeDir).filePath(QStringLiteral("accounts"))); // holds the password
         QDir(liveDir).removeRecursively(); // call audio
         if (playing)
