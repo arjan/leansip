@@ -30,7 +30,7 @@ add_subdirectory(src)
 
 install(FILES packaging/leansip.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES packaging/leansip.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-install(FILES README.md LICENSE docs/leansipctl.md docs/configuration.md docs/architecture.md
+install(FILES README.md LICENSE docs/leansipctl.md docs/configuration.md docs/bridge.md docs/architecture.md
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 # `cpack` in the build directory: a .deb for Debian/Ubuntu and a .tar.gz of the same files.

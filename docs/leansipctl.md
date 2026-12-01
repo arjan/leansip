@@ -105,6 +105,7 @@ per event) and `ts` (milliseconds since the epoch). leansipd keeps the last 2000
 | `RECORDING_STARTED`, `RECORDING_DONE` | with `--record`: the call's `sent` and `received` WAV paths |
 | `AUDIO_TAP` | without `--record`, in a daemon the dialer started: the same paths, for the dialer's activity display; deleted when the call ends |
 | `BACKEND_UP`, `BACKEND_DOWN` | class `leansipd`: baresip (re)started or went away; `param` says why |
+| `BRIDGE_READY`, `BRIDGE_EXITED` | class `leansipd`, profiles with a [bridge](bridge.md): it printed `READY` (`param` is the line), or it exited (`param` is the exit code) |
 
 `events --since N` prints the journal after `N`; `--follow` keeps printing. `events` and `wait`
 filter with `--call`, `--account` and `--param` (substring).

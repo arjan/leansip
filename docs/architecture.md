@@ -29,6 +29,9 @@ so an agent can watch or drive a call you are on, and you can hang up a call an 
   `leansipd_bind` and `leansipd_shutdown`.
 - The daemon's output, and baresip's, goes to `leansipd.log` in the same directory (rotated at
   5 MB). It restarts baresip if baresip crashes.
+- A profile with a `[bridge]` table gets a helper process (a tunnel or gateway) that leansipd
+  starts before baresip, hands the profile in its environment, waits for until it prints
+  `READY`, restarts when it exits and stops with the daemon ([bridge.md](bridge.md)).
 
 ## Which baresip
 

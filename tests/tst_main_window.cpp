@@ -492,6 +492,34 @@ private slots:
         QVERIFY(!inked(img, 5, 18) && !inked(img, 65, 18));
     }
 
+    void earlyMediaKeepsTheNumberUntilAnswered()
+    {
+        // A 183 with ringback starts leansipd's audio tap before the call is answered.
+        QTemporaryDir dir;
+        const QString sent = dir.filePath("c1-sent.wav");
+        const QString received = dir.filePath("c1-received.wav");
+        writeGrowingWav(sent, {});
+        writeGrowingWav(received, {});
+
+        connectAndRegister();
+        QTest::keyClicks(m_window->numberEdit(), "555");
+        QTest::keyClick(m_window->numberEdit(), Qt::Key_Return);
+        QTRY_COMPARE(m_server->lastCommand(), "dial");
+        m_server->sendResponse(m_server->lastToken(), true, "call id: c1");
+        m_server->sendEvent("CALL_PROGRESS", {{"id", "c1"}, {"peeruri", "sip:555@example"}});
+        m_server->sendEvent("AUDIO_TAP", {{"class", "leansipd"}, {"id", "c1"}, {"sent", sent}, {"received", received}});
+        QTRY_COMPARE(m_controller->callState(), CallState::Outgoing);
+        QTest::qWait(200);
+        QVERIFY(!m_window->receivedWave()->isVisible());
+        QVERIFY(!m_window->sentWave()->isVisible());
+        QCOMPARE(m_window->numberEdit()->text(), QStringLiteral("555"));
+
+        m_server->sendEvent("CALL_ESTABLISHED", {{"id", "c1"}, {"peeruri", "sip:555@example"}});
+        QTRY_COMPARE(m_controller->callState(), CallState::Active);
+        QTRY_VERIFY(m_window->receivedWave()->isVisible());
+        QVERIFY(m_window->sentWave()->isVisible());
+    }
+
     void callAudioShowsWaveformsWhileTheCallRuns()
     {
         QTemporaryDir dir;

@@ -1,5 +1,6 @@
 #include "core/settings.h"
 
+#include <QDir>
 #include <QtTest>
 
 using namespace leansip;
@@ -315,6 +316,33 @@ aor = "sip:plain@pbx.example.com"
         QTest::newRow("shortcut twice") << "[profiles.x]\n" + aor + "shortcut = 1\n[profiles.y]\n" + aor + "shortcut = 1"
                                         << "already the shortcut of profile x";
         QTest::newRow("label newline") << "[profiles.x]\n" + aor + "label = \"a\\nb\"" << "single line";
+        QTest::newRow("bridge no command") << "[profiles.x]\n" + aor + "[profiles.x.bridge]\nready_timeout = 5" << "command is required";
+        QTest::newRow("bridge command string") << "[profiles.x]\n" + aor + "[profiles.x.bridge]\ncommand = \"/bin/x --y\"" << "expected a list";
+        QTest::newRow("bridge empty command") << "[profiles.x]\n" + aor + "[profiles.x.bridge]\ncommand = []" << "expected a list";
+        QTest::newRow("bridge typo") << "[profiles.x]\n" + aor + "[profiles.x.bridge]\ncommand = [\"/bin/x\"]\ncomand = 1" << "profiles.x.bridge.comand: unknown key";
+        QTest::newRow("bridge env name") << "[profiles.x]\n" + aor + "[profiles.x.bridge]\ncommand = [\"/bin/x\"]\nenv = { \"A-B\" = \"1\" }" << "environment variable name";
+        QTest::newRow("bridge env reserved") << "[profiles.x]\n" + aor + "[profiles.x.bridge]\ncommand = [\"/bin/x\"]\nenv = { LEANSIP_AOR = \"x\" }" << "set by leansipd";
+        QTest::newRow("bridge env bool") << "[profiles.x]\n" + aor + "[profiles.x.bridge]\ncommand = [\"/bin/x\"]\nenv = { A = true }" << "expected a string";
+        QTest::newRow("bridge timeout") << "[profiles.x]\n" + aor + "[profiles.x.bridge]\ncommand = [\"/bin/x\"]\nready_timeout = -1" << "0..3600";
+    }
+
+    void parsesBridge()
+    {
+        QString error;
+        const auto f = settings::parse(QStringLiteral(
+            "[profiles.x]\naor = \"sip:alice@pbx.local\"\n"
+            "[profiles.x.bridge]\ncommand = [\"~/bin/pbx-bridge\", \"--ca\", \"/etc/ca.pem\"]\n"
+            "env = { BRIDGE_REALM = \"pbx.example.net\", N = 3 }\nready_timeout = 90\n"
+            "[profiles.y]\naor = \"sip:a@b\"\n"), &error);
+        QVERIFY2(f, qPrintable(error));
+        const auto &x = f->profiles.value(QStringLiteral("x"));
+        QVERIFY(x.bridge);
+        QCOMPARE(x.bridge->command, (QStringList{QDir::home().filePath(QStringLiteral("bin/pbx-bridge")),
+                                                 QStringLiteral("--ca"), QStringLiteral("/etc/ca.pem")}));
+        QCOMPARE(x.bridge->env.value(QStringLiteral("BRIDGE_REALM")), QStringLiteral("pbx.example.net"));
+        QCOMPARE(x.bridge->env.value(QStringLiteral("N")), QStringLiteral("3"));
+        QCOMPARE(x.bridge->readyTimeoutSec, 90);
+        QVERIFY(!f->profiles.value(QStringLiteral("y")).bridge);
     }
 
     void rejectsMistakes()

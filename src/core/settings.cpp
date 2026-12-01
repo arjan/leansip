@@ -247,6 +247,60 @@ struct Reader {
         return true;
     }
 
+    // [profiles.<name>.bridge]: command (array of strings), env (table of strings), ready_timeout.
+    bool bridge(const toml::node &n, const QString &where, Bridge *out)
+    {
+        const auto *t = n.as_table();
+        if (!t)
+            return fail(where, QStringLiteral("expected a table, got %1").arg(nodeTypeName(n)));
+        for (auto &&[k, v] : *t) {
+            const QString key = qs(k.str());
+            const QString at = QStringLiteral("%1.%2").arg(where, key);
+            if (key == QLatin1String("command")) {
+                const auto *arr = v.as_array();
+                if (!arr || arr->empty())
+                    return fail(at, QStringLiteral("expected a list: program and arguments, e.g. [\"/usr/bin/foo\", \"--bar\"]"));
+                for (const toml::node &e : *arr) {
+                    QString arg;
+                    if (!string(e, at, &arg))
+                        return false;
+                    out->command << arg;
+                }
+                if (out->command.first().startsWith(QLatin1String("~/")))
+                    out->command.first() = QDir::home().filePath(out->command.first().mid(2));
+            } else if (key == QLatin1String("env")) {
+                static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+                const auto *et = v.as_table();
+                if (!et)
+                    return fail(at, QStringLiteral("expected a table of NAME = \"value\""));
+                for (auto &&[ek, ev] : *et) {
+                    const QString name = qs(ek.str());
+                    const QString eat = QStringLiteral("%1.%2").arg(at, name);
+                    if (!nameRe.match(name).hasMatch())
+                        return fail(eat, QStringLiteral("not an environment variable name"));
+                    if (name.startsWith(QLatin1String("LEANSIP_")))
+                        return fail(eat, QStringLiteral("LEANSIP_* variables are set by leansipd from the profile"));
+                    QString value;
+                    if (const auto *i = ev.as_integer())
+                        value = QString::number(i->get());
+                    else if (!string(ev, eat, &value))
+                        return false;
+                    out->env.insert(name, value);
+                }
+            } else if (key == QLatin1String("ready_timeout")) {
+                const auto *i = v.as_integer();
+                if (!i || i->get() < 0 || i->get() > 3600)
+                    return fail(at, QStringLiteral("expected seconds, 0..3600"));
+                out->readyTimeoutSec = static_cast<int>(i->get());
+            } else {
+                return fail(at, QStringLiteral("unknown key"));
+            }
+        }
+        if (out->command.isEmpty())
+            return fail(where, QStringLiteral("command is required"));
+        return true;
+    }
+
     bool profile(const QString &name, const toml::node &n, const BaresipSettings &shared,
                  const Phonebook &sharedPhonebook, Profile *p)
     {
@@ -300,6 +354,10 @@ struct Reader {
                 ok = baresip(v, at, &own);
                 for (auto it = own.cbegin(); it != own.cend(); ++it)
                     p->baresip.insert(it.key(), it.value());
+            } else if (key == QLatin1String("bridge")) {
+                Bridge own;
+                ok = bridge(v, at, &own);
+                p->bridge = own;
             } else if (key == QLatin1String("phonebook")) {
                 Phonebook own;
                 ok = phonebook(v, at, &own);

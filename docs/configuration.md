@@ -166,9 +166,17 @@ existing file or `sip_capath` an existing directory. The default is
 The settings themselves are baresip's: see the comments in the `config` file baresip writes on
 its first run, or [baresip's documentation](https://github.com/baresip/baresip/wiki).
 
+## Bridges
+
+A profile can run a helper program next to its baresip, for providers that need a tunnel or
+their own login (a `[profiles.<name>.bridge]` table with `command`, `env` and `ready_timeout`).
+leansipd starts it before baresip, hands it the profile (address, `auth_user`, password) in its
+environment, waits for its `READY` line and stops it with the daemon. See [bridge.md](bridge.md)
+for the keys and the bridge control protocol.
+
 ## Applying changes
 
-Edits apply the next time leansipd starts baresip: close the dialer (or `leansipctl stop`), or
+Edits apply the next time leansipd starts baresip (and the profile's bridge): close the dialer (or `leansipctl stop`), or
 run `leansipctl raw leansipd_restart`, which reloads the profile and keeps the running baresip if
 the file has an error. `--record` and `record_dir` only change with a new daemon.
 

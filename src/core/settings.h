@@ -34,6 +34,18 @@ using BaresipSettings = QMap<QString, QStringList>;
 // Alt+<digit> in the dialer fills in the number for that digit (0..9).
 using Phonebook = QMap<int, QString>;
 
+// [profiles.<name>.bridge]: a helper process leansipd runs next to baresip, e.g. a tunnel
+// or gateway the account registers through. Started before baresip, stopped with the daemon,
+// restarted when it exits. It gets the profile in its environment (LEANSIP_AOR,
+// LEANSIP_AUTH_USER, LEANSIP_PASSWORD, LEANSIP_OUTBOUND, LEANSIP_PROFILE, LEANSIP_RUNTIME_DIR)
+// plus `env`; baresip starts once it prints a line beginning with "READY" (or after
+// `ready_timeout` seconds).
+struct Bridge {
+    QStringList command;         // program and arguments; no shell
+    QMap<QString, QString> env;  // extra environment (may hold secrets; never logged)
+    int readyTimeoutSec = 30;    // 0: start baresip without waiting
+};
+
 struct Profile {
     QString name;
     QString displayName; // SIP display name, sent to the far end
@@ -52,6 +64,7 @@ struct Profile {
     QString recordDir;        // empty: <runtime dir>/recordings
     BaresipSettings baresip;  // [baresip] merged with [profiles.<name>.baresip]
     Phonebook phonebook;      // [phonebook] merged with [profiles.<name>.phonebook]
+    std::optional<Bridge> bridge; // [profiles.<name>.bridge]
 
     // The account without its password, for display and validation.
     AccountRecord account() const;
