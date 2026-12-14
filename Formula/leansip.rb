@@ -12,7 +12,7 @@ class Leansip < Formula
   homepage "https://github.com/arjan/leansip"
   # A tag, not a tarball: a checksum of the release tarball cannot live inside that tarball.
   # Bump together with project(leansip VERSION ...) in CMakeLists.txt.
-  url "https://github.com/arjan/leansip.git", tag: "v0.5.0"
+  url "https://github.com/arjan/leansip.git", tag: "v0.6.0"
   license "BSD-3-Clause"
   head "https://github.com/arjan/leansip.git", branch: "main"
 
