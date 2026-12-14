@@ -3,10 +3,14 @@
 #include "waveform_view.h"
 
 #include <QApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QLockFile>
 #include <QMouseEvent>
+#include <QSettings>
 #include <QStyle>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -74,6 +78,33 @@ QString indicatorTag(const QString &text)
 {
     return QStringLiteral("<span style=\"background:%1; color:%2;\">&nbsp;%3&nbsp;</span>")
         .arg(QLatin1String(kLcdInk), QLatin1String(kLcd), text);
+}
+
+// Each profile can have its own dialer process. Serialize the whole read/modify/write.
+QSettings dialHistory()
+{
+    return QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("leansip"),
+                     QStringLiteral("dial-history"));
+}
+
+void rememberNumber(const QString &number)
+{
+    auto history = dialHistory();
+    if (!QDir().mkpath(QFileInfo(history.fileName()).absolutePath()))
+        return;
+    QLockFile lock(history.fileName() + QStringLiteral(".update-lock"));
+    if (!lock.tryLock(1000)) {
+        qWarning("Could not lock dial history");
+        return;
+    }
+    history.sync();
+    QStringList numbers = history.value(QStringLiteral("numbers")).toStringList();
+    numbers.removeAll(number);
+    numbers.prepend(number);
+    history.setValue(QStringLiteral("numbers"), numbers.mid(0, 100));
+    history.sync();
+    if (history.status() != QSettings::NoError)
+        qWarning("Could not save dial history");
 }
 
 bool isDtmf(const QString &text)
@@ -234,6 +265,7 @@ void MainWindow::buildUi(const AccountInfo &account)
     m_number->setPalette(numberPalette);
     m_number->installEventFilter(this);
     connect(m_number, &QLineEdit::textChanged, this, [this](const QString &text) {
+        m_historyIndex = -1;
         if (text != m_recalledNumber)
             m_recalledNumber.clear();
         fitNumberFont();
@@ -280,7 +312,7 @@ QWidget *MainWindow::buildHelpPage()
         "<p><b>0-9 * # +</b> &nbsp;type a number; DTMF during a call<br>"
         "<b>Enter</b> &nbsp;call &middot; answer<br>"
         "<b>Esc</b> &nbsp;hang up &middot; decline &middot; clear &middot; quit when empty<br>"
-        "<b>&uarr;</b> &nbsp;recall last number<br>"
+        "<b>&uarr;</b> &nbsp;browse dialed numbers, newest first<br>"
         "<b>m</b> &nbsp;mute &middot; unmute the microphone in a call<br>"
         "<b>Alt+0-9</b> &nbsp;fill in that phonebook number; with a typed number: save it there "
         "(Enter: all profiles, Alt+Enter: this one)<br>"
@@ -383,8 +415,17 @@ bool MainWindow::handleKey(QKeyEvent *event)
         escape();
         return true;
     case Qt::Key_Up:
-        if (state == S::Idle && !m_lastDialed.isEmpty()) {
-            m_number->setText(m_lastDialed);
+        if (state == S::Idle) {
+            if (m_historyIndex < 0) {
+                auto history = dialHistory();
+                history.sync();
+                m_history = history.value(QStringLiteral("numbers")).toStringList();
+            }
+            if (m_historyIndex + 1 < m_history.size()) {
+                const auto next = m_historyIndex + 1;
+                m_number->setText(m_history.at(next));
+                m_historyIndex = next;
+            }
             return true;
         }
         return false;
@@ -413,6 +454,9 @@ void MainWindow::startCall()
     if (number.isEmpty() || m_controller->callState() != CallController::CallState::Idle)
         return;
     m_status->clear();
+    if (CallController::isValidNumber(number))
+        rememberNumber(number);
+    m_historyIndex = -1;
     m_lastDialed = number;
     m_outgoingCall = true;
     m_controller->dial(number);
@@ -597,6 +641,7 @@ void MainWindow::updateRegistration(CallController::RegistrationState state, con
 
 void MainWindow::setAccount(const AccountInfo &account)
 {
+    m_historyIndex = -1;
     m_accountLabel->setText(account.label());
     m_accountLabel->setToolTip(account.aor);
 }

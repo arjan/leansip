@@ -20,7 +20,7 @@ class WaveformView;
 // Frameless, keyboard-driven dialer. All interaction goes through handleKey():
 //   digits/*/#/+  type (idle) or send DTMF (active call)
 //   Enter         call / answer         Esc   hang up / decline / clear / quit
-//   Up            recall last number    ?/F1  help         Ctrl+Q  quit
+//   Up            browse dialed numbers    ?/F1  help         Ctrl+Q  quit
 //   m             mute / unmute the microphone during a call
 //   Ctrl+0..9     switch to the profile with that shortcut (profileShortcut())
 //   Alt+0..9      fill in that phonebook entry (phonebookEntry(), then fillNumber()); with a
@@ -111,6 +111,8 @@ private:
     WaveformView *m_receivedWave = nullptr;
     WaveformView *m_sentWave = nullptr;
     CallAudioMonitor m_audioMonitor;
+    QStringList m_history;
+    qsizetype m_historyIndex = -1;
     QString m_lastDialed;
     QString m_recalledNumber;    // the field's text came from the phonebook and is unchanged
     int m_pendingSaveDigit = -1; // asking whether to save the typed number as Alt+<digit>

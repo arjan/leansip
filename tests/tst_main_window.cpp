@@ -3,6 +3,7 @@
 #include "ui/waveform_view.h"
 #include "ui/main_window.h"
 
+#include <QSettings>
 #include <QSignalSpy>
 #include <QtTest>
 
@@ -14,6 +15,9 @@ class TestMainWindow : public QObject {
 private slots:
     void init()
     {
+        m_historyDir = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_historyDir->isValid());
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_historyDir->path());
         m_server = std::make_unique<FakeBaresipServer>();
         QVERIFY(m_server->listen());
         m_client = std::make_unique<BaresipClient>();
@@ -171,6 +175,29 @@ private slots:
         QCOMPARE(m_window->numberEdit()->text(), "");
         QTest::keyClick(m_window->numberEdit(), Qt::Key_Up);
         QCOMPARE(m_window->numberEdit()->text(), "4242");
+    }
+
+    void historyIsSharedAcrossDialers()
+    {
+        BaresipClient otherClient;
+        CallController otherController(&otherClient);
+        AccountInfo otherAccount;
+        otherAccount.aor = "sip:other@example";
+        MainWindow other(otherAccount, &otherController);
+        m_window->dialNumber("111");
+        other.dialNumber("222");
+        m_window->dialNumber("111");
+
+        auto *field = other.numberEdit();
+        QTest::keyClick(field, Qt::Key_Up);
+        QCOMPARE(field->text(), "111");
+        QTest::keyClick(field, Qt::Key_Up);
+        QCOMPARE(field->text(), "222");
+        QTest::keyClick(field, Qt::Key_Up);
+        QCOMPARE(field->text(), "222");
+        QTest::keyClicks(field, "3");
+        QTest::keyClick(field, Qt::Key_Up);
+        QCOMPARE(field->text(), "111");
     }
 
     void escapeClearsThenCloses()
@@ -667,6 +694,7 @@ private:
         QTRY_COMPARE(m_controller->registrationState(), CallController::RegistrationState::Registered);
     }
 
+    std::unique_ptr<QTemporaryDir> m_historyDir;
     std::unique_ptr<FakeBaresipServer> m_server;
     std::unique_ptr<BaresipClient> m_client;
     std::unique_ptr<CallController> m_controller;

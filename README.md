@@ -46,7 +46,7 @@ window that is already open.
 | `0-9 * # +`  | type a number; DTMF during a call                        |
 | `Enter`      | call · answer                                            |
 | `Esc`        | hang up · decline · clear · quit when empty              |
-| `↑`          | recall the last number                                   |
+| `↑`          | browse the last 100 distinct dialed numbers across all profiles, newest first |
 | `m`          | mute · unmute the microphone                             |
 | `Alt+0-9`    | fill in that phonebook number (Enter dials it)           |
 |              | with a typed number: save it there (Enter: all profiles, Alt+Enter: this one) |
